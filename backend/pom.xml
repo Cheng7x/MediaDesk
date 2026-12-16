@@ -6,7 +6,7 @@
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
         <version>4.1.1</version>
-        <relativePath/> <!-- lookup parent from repository -->
+        <relativePath/> <!-- 从 Maven 仓库解析父 POM，避免匹配本地上级目录的 POM。 -->
     </parent>
     <groupId>cheng7</groupId>
     <artifactId>mediadesk</artifactId>
