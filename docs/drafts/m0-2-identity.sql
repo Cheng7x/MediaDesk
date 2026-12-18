@@ -1,12 +1,14 @@
 -- M0-2 学习与评审草稿，2026-10-20。
 -- 参考 MySQL 8.4 语法；用户反馈建表成功，后续提供服务端 8.0.46 连接输出，不是 Flyway 迁移。
 -- 前提：InnoDB，严格 SQL 模式，外键及 CHECK 检查开启。
--- 账号先由服务端规范化并校验；成员行仅表达当前关系，生命周期见 PRODUCT 2.1。
+-- 写入账号前须由服务端规范化并校验；当前 DDL 不强制小写或账号格式。
+-- 成员行仅表达当前关系，生命周期见 PRODUCT 2.1；成员移除不代表删除 User 或 Workspace。
 -- 事务与 Owner 生命周期仍须服务端落实，不能仅靠本文件保证。
 
 CREATE TABLE users (
     id BIGINT NOT NULL AUTO_INCREMENT,
     account VARCHAR(32) NOT NULL,
+    -- 保存含算法标识的完整 PasswordEncoder 编码，不保存明文或去掉前缀后的片段。
     password_hash VARCHAR(255) NOT NULL,
     display_name VARCHAR(64) NOT NULL,
 
@@ -29,17 +31,21 @@ CREATE TABLE memberships (
     user_id BIGINT NOT NULL,
     workspace_id BIGINT NOT NULL,
     role VARCHAR(16) NOT NULL,
+    -- 非 Owner 映射为 NULL；MySQL 唯一索引允许多个 NULL，使其他角色可并存。
+    -- 配合下方唯一索引只能保证每空间至多一个 Owner，不能保证至少一个或阻止移除。
     owner_workspace_id BIGINT GENERATED ALWAYS AS (
         CASE WHEN role = 'Owner' THEN workspace_id ELSE NULL END
     ) VIRTUAL,
 
     PRIMARY KEY (user_id, workspace_id),
     CONSTRAINT uk_membership_one_owner UNIQUE (owner_workspace_id),
+    -- 联合主键以 user_id 开头，另设空间索引以支持按 workspace_id 查询成员。
     KEY idx_memberships_workspace (workspace_id),
 
     CONSTRAINT ck_memberships_role
         CHECK (role IN ('Owner', 'Editor', 'Reviewer')),
 
+    -- RESTRICT 保护被引用的父记录，不会阻止直接删除成员行；Owner 保护仍需业务规则。
     CONSTRAINT fk_membership_user
         FOREIGN KEY (user_id) REFERENCES users(id)
         ON DELETE RESTRICT ON UPDATE RESTRICT,

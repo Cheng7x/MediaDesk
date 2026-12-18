@@ -99,9 +99,13 @@ FFmpeg/ffprobe 通过参数数组与 `ProcessBuilder` 启动，服务端生成�
 
 当前本地实践已采用 DatabaseUserDetailsService → UserMapper 取用户，再由 DaoAuthenticationProvider 调用 PasswordEncoder 验证；LocalSecurityConfig 和 `/dev/me` 仅在 local 生效。源码存在不代表登录/注销运行验证完成；本地表单入口不能代替正式 JSON API 契约。
 
-下一步的身份模型采用小范围扩展：MediaDeskPrincipal 继承框架 User，增加稳定 userId 和 displayName，沿用框架 UserDetails 与凭据擦除行为，不另存一份密码哈希字段。principal 保存登录时身份信息，不保存空间成员角色或授权结论；显示名暂为登录时快照，重新登录更新，尚不提供资料修改接口。正式响应只映射到白名单 DTO，不序列化 principal 或持久化 UserAccount。
+当前身份模型已采用小范围扩展：MediaDeskPrincipal 继承框架 User，以 id 字段保存稳定用户 ID，并增加 displayName，沿用框架 UserDetails 与凭据擦除行为，不另存一份密码哈希字段。DatabaseUserDetailsService 每次加载返回新的 principal，当前 authorities 为空；principal 保存登录时身份信息，不保存空间成员角色或授权结论。账号与显示名为登录时快照，重新登录更新，尚不提供资料修改接口。MeController 只映射到 MeResponse 白名单 DTO，不序列化 principal 或持久化 UserAccount。
 
-GET `/api/me` 使用当前认证 principal，ID 以十进制字符串返回；未登录的受保护 `/api/**` 请求由 AuthenticationEntryPoint 返回 JSON 401，本地 `/dev/**` 保留表单重定向。鉴权过滤器发生在 MVC Controller 前，不能只靠 ControllerAdvice 定义未登录响应。该身份 API 仍待用户实现，契约见 DEVELOPMENT 3.4。
+GET `/api/me` 已使用当前认证 principal，ID 以十进制字符串返回，并设置 Cache-Control: no-store。local 安全链为未登录的受保护 `/api/**` 请求配置 ApiAuthenticationEntryPoint 写入 JSON 401；浏览器访问 `/dev/me` 保留表单登录入口。鉴权过滤器发生在 MVC Controller 前，不能只靠 ControllerAdvice 定义未登录响应。2026-12-03 用户报告登录、身份响应、刷新与退出均已跑通，契约与边界见 [DEVELOPMENT 3.4](DEVELOPMENT.md#34-m1-前置实践get-apime-与未登录-json-响应)。
+
+ApiAccessDeniedHandler 已在 local 安全链中配置，分别输出 403/CSRF_REJECTED 与 403/FORBIDDEN，并设置 no-store。此配置没有限定 `/api/**`，非 API 请求的访问拒绝也使用该 JSON 处理器，是否保留此覆盖范围待正式会话交互收口时确认。CSRF 过滤器可能先于身份鉴别拒绝写请求，不能由 403 推断用户已登录。ApiError 的 requestId 当前由处理器临时生成 UUID，未与请求上下文或日志关联；MVC、数据库及业务异常的统一响应仍未实现。
+
+MeController 未限定 profile，上述自定义安全链在 local 生效。`GET /api/auth/csrf` 返回框架提供的头名和令牌，`POST /api/auth/login` 使用现有 Provider 与 Session 机制，用户已报告会话恢复通过。API 退出及其他环境待验收。
 
 - 同站 Web 默认 Spring Security 会话认证；M1 单实例，M6 Spring Session + Redis。使用成熟密码编码器，HTTPS 下配置 Secure、HttpOnly 和合适 SameSite；写请求保留 CSRF，不平行建设 JWT 登录。[Spring Security CSRF](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html)
 - 查询、修改、签名、后台重试与 SSE 都校验当前成员身份和真实资源归属；版本、评论、审核等嵌套 ID 必须相互匹配，不能拼接其他空间 ID 绕过授权。
