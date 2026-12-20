@@ -105,7 +105,7 @@ GET `/api/me` 已使用当前认证 principal，ID 以十进制字符串返回�
 
 ApiAccessDeniedHandler 已在 local 安全链中配置，分别输出 403/CSRF_REJECTED 与 403/FORBIDDEN，并设置 no-store。此配置没有限定 `/api/**`，非 API 请求的访问拒绝也使用该 JSON 处理器，是否保留此覆盖范围待正式会话交互收口时确认。CSRF 过滤器可能先于身份鉴别拒绝写请求，不能由 403 推断用户已登录。ApiError 的 requestId 当前由处理器临时生成 UUID，未与请求上下文或日志关联；MVC、数据库及业务异常的统一响应仍未实现。
 
-MeController 未限定 profile，上述自定义安全链在 local 生效。`GET /api/auth/csrf` 返回框架提供的头名和令牌，`POST /api/auth/login` 使用现有 Provider 与 Session 机制，用户已报告会话恢复通过。API 退出及其他环境待验收。
+MeController 未限定 profile，上述自定义安全链在 local 生效。`GET /api/auth/csrf` 返回框架提供的头名和令牌，`POST /api/auth/login` 使用现有 Provider 与 Session 机制，用户已报告会话恢复通过。登录失败回调区分认证服务异常（500）与其他认证失败（401）。`POST /api/auth/logout` 与 `POST /logout` 共用注销流程，成功时分别返回 204 和跳转到 `/login?logout`。退出双路径、500 分支及其他环境仍待验收。
 
 - 同站 Web 默认 Spring Security 会话认证；M1 单实例，M6 Spring Session + Redis。使用成熟密码编码器，HTTPS 下配置 Secure、HttpOnly 和合适 SameSite；写请求保留 CSRF，不平行建设 JWT 登录。[Spring Security CSRF](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html)
 - 查询、修改、签名、后台重试与 SSE 都校验当前成员身份和真实资源归属；版本、评论、审核等嵌套 ID 必须相互匹配，不能拼接其他空间 ID 绕过授权。

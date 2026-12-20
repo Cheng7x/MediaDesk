@@ -12,7 +12,9 @@ MediaDesk 是当前主项目，TaskFlow 保留为基础实践参考，不要求�
 
 2026-10-27 可观察进展：用户亲手编写 Mapper、持久化对象、PasswordEncoder 配置、数据库 UserDetailsService、认证 Provider/过滤器链及当前身份练习入口；通过调试发现环境变量名前导空格。已接触构造器与 @Bean 参数注入、认证流程和 Session；独立解释、运行验证与熟练程度分别记录，不由源码存在自动升级为掌握。
 
-2026-11-15 源码核对：MediaDeskPrincipal、MeResponse/MeController、JSON 401/403 处理器及其安全链配置已存在；注释审查后离线编译与打包通过，见 [DEVELOPMENT 6.6](DEVELOPMENT.md#66-2026-11-15身份-api-与注释审查后构建)。下一步集中运行已有身份链路，结合结果理解会话身份、响应 DTO、MVC 参数解析和过滤器错误处理，再进入会话契约、迁移与空间事务；不重复要求编写已有类，也不由构建通过推定用户已独立掌握这些机制。
+2026-11-15 源码核对：MediaDeskPrincipal、MeResponse/MeController、JSON 401/403 处理器及其安全链配置已存在；注释审查后离线编译与打包通过，见 [DEVELOPMENT 6.6](DEVELOPMENT.md#66-2026-11-15身份-api-与注释审查后构建)。
+
+12 月 6 日用户反馈 API 登录与会话恢复通过。下一步结合 V1 核对迁移历史与建表约束，再对照两条退出路径观察 CSRF 和 Session。详见[学习地图](learning/LEARNING_MAP.md)和[学习记录](learning/LEARNING_LOG.md)。
 
 ## 2. 选择协作方式
 

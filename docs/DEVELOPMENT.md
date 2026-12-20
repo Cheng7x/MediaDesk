@@ -16,6 +16,12 @@
 
 ## 2. SQL、数据与迁移
 
+`6871a82` 在 [pom.xml](../backend/pom.xml) 引入 `spring-boot-starter-flyway` 和 `flyway-mysql`。[V1](../backend/src/main/resources/db/migration/V1__init_identity.sql) 创建 users、workspaces、memberships，包含账号唯一约束、成员联合主键、角色检查、外键和每空间至多一个 Owner 的约束。V1 不写入账号，也无法保证每个空间至少有一个 Owner。2.1–2.7 保留设计过程，手工实验用的 [SQL 草稿](drafts/m0-2-identity.sql) 不参与迁移。
+
+**首次验证前**，先核对新构建的应用包包含 Flyway 依赖与 V1。默认数据源仍指向已手工建表的 `mediadesk_lab_20261020`，`spring.sql.init.mode=never` 仅控制基础 SQL 初始化。用启动环境变量 `SPRING_DATASOURCE_URL` 指向全新空白隔离库，确认实际库名及账号权限后再启动。保留旧库，不在旧库重放 V1 或自动建立基线。
+
+**验收标准（待验证）**：首次启动后检查 `flyway_schema_history` 中版本 1 成功，核对三张业务表及其约束。重启同一版本后，V1 仍只有一条成功记录，表结构不变。登录验证还需另行准备隔离练习账号。
+
 - Flyway 从 M1 管理迁移。已在任何共享或保留环境执行的迁移不原地改写，新建迁移修正；仅明确可丢弃的隔离实验可重置，执行前核对目标。
 - 表约束表达唯一性、非空与引用规则；必要的状态/修订号用于条件更新，检查影响行数并映射为明确结果。
 - 关键事务、配额竞争和任务认领用真实 MySQL 验证；不能以 H2 或 mock 行为替代 MySQL 事务证据。
@@ -386,7 +392,7 @@ CSRF 校验可能在身份鉴别前拒绝写请求，未登录写请求缺少 to
 
 ### 3.6 会话 API 实践：提交登录
 
-`LocalSecurityConfig` 已复用表单认证过滤器、Provider 和 Session，配置登录提交地址、字段名以及成功和失败回调。框架生成的 `GET /login` 表单提交到新的认证地址。2026-12-06 用户报告缺令牌、错误密码、正确密码和身份恢复均跑通；退出当前仍走 `/logout`。
+`LocalSecurityConfig` 已复用表单认证过滤器、Provider 和 Session，配置登录提交地址、字段名以及成功和失败回调。框架生成的 `GET /login` 表单提交到新的认证地址。2026-12-06 用户报告缺令牌、错误密码、正确密码和身份恢复均跑通。当次退出对照使用 `/logout`。
 
 | 情形 | 本轮接口约定 |
 | --- | --- |
@@ -398,11 +404,11 @@ CSRF 校验可能在身份鉴别前拒绝写请求，未登录写请求缺少 to
 
 成功和失败响应使用 `Cache-Control: no-store`，错误 JSON 沿用 `ApiError`。验收从未登录会话出发，测试缺令牌的登录请求、带令牌的错误密码、带令牌的正确密码，以及成功后同一窗口访问 `/api/me` 返回 200。 [Spring Security 7.1 表单登录](https://docs.spring.io/spring-security/reference/7.1/servlet/authentication/passwords/form.html)
 
-认证服务异常分支待修正。`ApiLoginFailureHandler` 当前判断 `AuthenticationCredentialsNotFoundException`，需改为 `AuthenticationServiceException`，以覆盖 Provider 包装数据库查询异常时抛出的 `InternalAuthenticationServiceException`。该 500 分支未包含在上述用户实测中。
+`dd20869` 中 `ApiLoginFailureHandler` 已判断 `AuthenticationServiceException`，包含其子类 `InternalAuthenticationServiceException`。待在隔离测试中模拟认证服务异常，确认返回 `500 / INTERNAL_ERROR` 且不暴露底层异常。错误密码仍应返回 `401 / BAD_CREDENTIALS`。
 
 ### 3.7 会话 API 实践：退出登录
 
-待实现，先在 local 验证。`LogoutFilter` 处理带有效 CSRF 令牌的退出请求，沿用框架的会话失效、安全上下文清理以及令牌清理机制。7.1.1 的默认确认页仍提交 `POST /logout`，该路由及退出后跳转作为本地练习入口保留。
+local 已实现，以下行为待运行验证。`LogoutFilter` 处理带有效 CSRF 令牌的退出请求，沿用框架的会话失效、安全上下文清理以及令牌清理机制。7.1.1 的默认确认页仍提交 `POST /logout`，该路由及退出后跳转作为本地练习入口保留。
 
 | 情形 | 本轮接口约定 |
 | --- | --- |
@@ -422,7 +428,7 @@ M0 先核对本机已有环境，必要时参考 TaskFlow 的可用组合，但�
 | Java、Spring Boot、构建工具/Wrapper | 后端 Web 骨架已构建、启动并通过 ping，见 6.2；版本配置以构建文件和 Wrapper 为准 | 本轮未单独执行 clean 或完成官方兼容说明核对，不据此认定 M0 环境验收全部通过 |
 | MyBatis | 用户已引入 starter 4.1.0，诊断及用户查询 Mapper 已编写 | 已与 Boot 4.1 系列发布说明核对；实际查询和认证验证按 6.4 登记 |
 | Node、包管理器、Vue/TS 与组件库 | 待验证 | M0：安装、类型检查/构建，提交唯一 lockfile |
-| MySQL、Flyway | 用户提供服务端 8.0.46 的 IDE 连接成功输出，三表隔离 SQL 实验已反馈通过；Flyway 未引入 | 保留现有实验库，后续在全新隔离开发库验证迁移，不将手动建表当作迁移通过 |
+| MySQL、Flyway | 用户提供服务端 8.0.46 的 IDE 连接成功输出，三表隔离 SQL 实验已反馈通过；Flyway 依赖和 V1 已提交 | 保留现有实验库，后续在全新隔离开发库验证迁移，不将手动建表当作迁移通过 |
 | S3 兼容实现、SDK、镜像 | 待验证 | M0：私有上传/下载、multipart、签名、CORS 和校验短实验 |
 | Docker/Compose、机器可用内存/磁盘 | 待验证 | M0：记录安装情况与资源预算，不默认已可用 |
 | FFmpeg/ffprobe、执行上限 | 待验证 | M3：受控样例、超时、取消与清理 |
@@ -612,7 +618,7 @@ SELECT
 
 ## 6. 已验证命令登记
 
-**当前已有数据库接入、local 登录、身份 API 和安全错误处理代码。** 运行前置与组件职责见 6.4，最新构建为 2026-11-15 的离线 verify，见 6.6。2026-10-20 骨架运行及隔离 SQL 的用户反馈、2026-10-27 干净构建分别保留在对应历史小节；早前撤回的 AI 代写版本不作为当前证据。当前没有自动化测试用例，身份链路运行验证仍待完成。
+12 月 18 日在 backend 目录使用 Java 25.0.3 和缓存 Maven 3.10.0 执行 `mvn.cmd -o verify` 通过，编译 19 个主源码和 1 个演示源码，自动化测试用例为 0。12 月 20 日检查现有 JAR，未找到 Flyway 依赖和 V1。当前迁移的构建与运行证据待补，见 [HANDOFF](../HANDOFF.md)。
 
 | 操作 | 工作目录 | 已验证命令 | 最近证据 |
 | --- | --- | --- | --- |
@@ -667,7 +673,7 @@ git merge --ff-only chore/backend-bootstrap
 
 本次 main 是任务分支的祖先，快进即可保留已有提交并更新 main，不额外生成合并提交。如果以后两个分支已经分叉，先查看差异，再按实际需要普通 merge，不用 reset 或强推绕过。合并后下一任务从更新后的 main 创建新分支；本轮不推送、不删除分支、不改写历史。PR 留待确有协作或评审需要时使用。
 
-### 6.4 本地登录实践：代码已写，运行反馈待登记
+### 6.4 本地登录实践与运行前提
 
 2026-10-27 用户报告完成数据库查询和本地登录代码，2026-11-15 核对身份 API 和安全错误处理后同步下表。2026-12-03 用户报告跑通表单登录、身份响应、刷新与退出，验收范围见 3.4。
 
@@ -676,7 +682,7 @@ git merge --ff-only chore/backend-bootstrap
 | UserAccount / UserMapper | 四字段持久化对象、无参构造、参数化账号查询和列别名映射 |
 | PasswordConfig | 注册 DelegatingPasswordEncoder Bean |
 | DatabaseUserDetailsService / MediaDeskPrincipal | 规范化账号、查询用户，返回带稳定 ID 和显示名的框架 User 扩展；无用户时抛认证异常，不加载空间角色 |
-| LocalSecurityConfig | local 下配置 DaoAuthenticationProvider、过滤器链、默认表单登录和注销；保留 CSRF，接入 API 401 与全链访问拒绝处理器 |
+| LocalSecurityConfig | local 下配置 DaoAuthenticationProvider、过滤器链、表单认证、API 登录回调和两条退出路径；保留 CSRF，接入 API 401 与全链访问拒绝处理器 |
 | DevIdentityController | local 下受保护的 GET /dev/me，只返回认证账号 |
 | MeController / MeResponse | GET /api/me 从 principal 映射三个白名单字段，ID 为字符串，成功响应设置 no-store |
 | ApiError / ApiAuthenticationEntryPoint / ApiAccessDeniedHandler | 安全层 JSON 401/403，区分 AUTH_REQUIRED、CSRF_REJECTED、FORBIDDEN；设置 no-store，UUID 未关联日志 |
@@ -684,15 +690,15 @@ git merge --ff-only chore/backend-bootstrap
 
 2026-10-27 已核对用户完成的两项清理：DatabaseUserDetailsService 的 java.util.Collection、UserMapper 的 Configuration 无用导入均已删除。当前代码无需通过放宽安全规则来完成本地验证；403 覆盖范围与统一业务异常等未决项见 3.4。
 
-运行前置：HTTP 监听 127.0.0.1:8081；IDEA 的 MediaDeskApplication 配置提供 SPRING_PROFILES_ACTIVE=local 和 MEDIADESK_DB_USERNAME/PASSWORD，变量名首尾不能多空格。数据库目标为既有隔离库 mediadesk_lab_20261020；不读取或提交真实凭据。数据源位于默认 application.properties 中，不受 local profile 限制；spring.sql.init.mode=never，启动不会自动执行 SQL 草案。用户曾因变量名开头空格取得 null 并发生数据库拒绝，现已反馈修复。
+运行前置：HTTP 监听 127.0.0.1:8081；IDEA 的 MediaDeskApplication 配置提供 SPRING_PROFILES_ACTIVE=local 和 MEDIADESK_DB_USERNAME/PASSWORD，变量名首尾不能多空格。原实验库为 mediadesk_lab_20261020。数据源配置不限于 local，当前启动前按第 2 节切换到新库。
 
 - 当前使用 Boot 管理的 spring-boot-starter-security 和 PasswordConfig 的 DelegatingPasswordEncoder Bean。
 - DatabaseUserDetailsService 实现 UserDetailsService，通过 UserMapper 查询规范化账号并返回 MediaDeskPrincipal；找不到用户抛 UsernameNotFoundException，数据库异常继续传播。账号沿用去首尾 ASCII 空格、Locale.ROOT 小写、`[a-z0-9_]{3,32}`；原始密码不作这些转换。
-- LocalSecurityConfig 仅在 local profile 生效，显式组合 UserDetailsService/PasswordEncoder 为 DaoAuthenticationProvider，交给 SecurityFilterChain；公开 `/api/ping`、`/api/dev/database` 和 `/error`，其他请求要求登录。启用内置表单登录，成功后转 `/dev/me`；保留默认 CSRF 与注销。
+- LocalSecurityConfig 仅在 local 生效。公开 `/api/ping`、`/api/dev/database`、`/error` 与 `GET /api/auth/csrf`。登录成功回调返回 204，不跳转到 `/dev/me`。
 - DevIdentityController 仅 local，GET `/dev/me` 从 Authentication 取得已认证账号，响应仅 `{account: ...}`，不返回持久化对象或整个 principal。它是教学入口，不代替正式 `/api/me`。
-- 本地练习使用框架内置 GET/POST `/login`，GET `/logout` 确认页和带 CSRF 的 POST 注销。浏览器访问受保护 `/dev/me` 使用表单登录入口；`/api/me` 与安全层 JSON 401/403 已有实现，见 3.4。正式 `/api/auth/login`、`/api/auth/logout` 的输入输出与前端 CSRF 交互仍待收口和实现。
+- 框架表单 `GET /login` 使用 `POST /api/auth/login`。两条退出路径共享注销流程，`POST /api/auth/logout` 成功返回 204，`POST /logout` 成功跳转至 `/login?logout`。详见 3.5–3.7。
 
-首个账号只用于已有隔离库。用户在临时 Java main 中用与 PasswordConfig 相同的 PasswordEncoderFactories 生成虚构密码 `MediaDesk-demo-27!` 的完整编码；包括 `{bcrypt}` 在内原样粘贴到下面占位位置，不使用真实密码。先核对选库返回值，再执行 INSERT；遇到账号重复停止，不覆盖已有记录。
+**以下为旧库练习记录。验证 V1 时不要执行下面的旧库选库语句。** 首个账号只用于已有隔离库。用户在临时 Java main 中用与 PasswordConfig 相同的 PasswordEncoderFactories 生成虚构密码 `MediaDesk-demo-27!` 的完整编码；包括 `{bcrypt}` 在内原样粘贴到下面占位位置，不使用真实密码。先核对选库返回值，再执行 INSERT；遇到账号重复停止，不覆盖已有记录。
 
 ```sql
 USE mediadesk_lab_20261020;
@@ -704,7 +710,7 @@ INSERT INTO users (account, password_hash, display_name)
 VALUES ('demo_user', '替换为本机生成的完整编码', '演示用户');
 ```
 
-样例生成器是用于本地生成虚构密码哈希的独立演示。使用已有练习账号即可运行 3.4，无需重新插入。确需新建账号时先核对上述隔离库及账号不存在。12 月 3 日的登录反馈未登记使用的具体账号。
+样例生成器是用于本地生成虚构密码哈希的独立演示。旧库练习账号不会随 V1 迁移。新库验证登录前先核对当前连接指向目标隔离库、迁移已成功且练习账号不存在，再按上面的 INSERT 模板准备数据。12 月 3 日的登录反馈未登记使用的具体账号。
 
 ### 6.5 2026-10-27：本地登录代码提交前构建
 
