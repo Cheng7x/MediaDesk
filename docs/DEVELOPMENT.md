@@ -406,7 +406,7 @@ CSRF 校验可能在身份鉴别前拒绝写请求，未登录写请求缺少 to
 
 成功和失败响应使用 `Cache-Control: no-store`，错误 JSON 沿用 `ApiError`。验收从未登录会话出发，测试缺令牌的登录请求、带令牌的错误密码、带令牌的正确密码，以及成功后同一窗口访问 `/api/me` 返回 200。 [Spring Security 7.1 表单登录](https://docs.spring.io/spring-security/reference/7.1/servlet/authentication/passwords/form.html)
 
-`dd20869` 中 `ApiLoginFailureHandler` 已判断 `AuthenticationServiceException`，包含其子类 `InternalAuthenticationServiceException`。待在隔离测试中模拟认证服务异常，确认返回 `500 / INTERNAL_ERROR` 且不暴露底层异常。错误密码仍应返回 `401 / BAD_CREDENTIALS`。
+`dd20869` 中 `ApiLoginFailureHandler` 已判断 `AuthenticationServiceException`，包含其子类 `InternalAuthenticationServiceException`。12 月 20 日在 backend 目录使用 Java 25.0.3 和缓存 Maven 3.10.0 执行 `mvn.cmd -o test`，两项通过。[LoginFailureTest](../backend/src/test/java/cheng7/mediadesk/auth/LoginFailureTest.java) 通过 MockMvc 和 local 过滤器链提交带有效 CSRF 令牌的请求。替身 UserMapper 抛出数据访问异常时返回 `500 / INTERNAL_ERROR`，响应不含模拟异常标记。错密返回 `401 / BAD_CREDENTIALS`。两者均为 no-store，随后同一会话访问 `/api/me` 均为 401。测试不连接 MySQL。
 
 ### 3.7 会话 API 实践：退出登录
 

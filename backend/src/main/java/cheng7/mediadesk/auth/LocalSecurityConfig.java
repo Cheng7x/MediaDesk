@@ -1,17 +1,16 @@
 package cheng7.mediadesk.auth;
 
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
-import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 
 /**
  * 仅在 local 环境组装数据库认证与 Session 表单登录，提供当前身份实践所需的安全链。
@@ -81,6 +80,12 @@ public class LocalSecurityConfig {
                 .usernameParameter("account")
                 .successHandler((request, response, authentication) -> {
                     response.setHeader("Cache-Control", "no-store");
+
+                    if ("navigate".equals(request.getHeader("Sec-Fetch-Mode"))) {
+                        response.sendRedirect(request.getContextPath() + "/api/me");
+                        return;
+                    }
+                    
                     response.setStatus(204);
                 })
                 .failureHandler(apiLoginFailureHandler)

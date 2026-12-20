@@ -16,11 +16,11 @@
 | 源码与 API（local） | `/api/ping`、local 的 `/api/dev/database`（`SELECT 1`）、`/error` 与 `GET /api/auth/csrf`（返回 `headerName`、`token` + `no-store`）公开；`/api/me`、local 的 `/dev/me` 需认证。`LocalSecurityConfig` 配置 `POST /api/auth/login`（`account` 字段，成功 `204` + `no-store`；`ApiLoginFailureHandler` 对 `AuthenticationServiceException` 返回 `500/INTERNAL_ERROR`，其余认证异常返回 `401/BAD_CREDENTIALS`），并用 `OrRequestMatcher` 将 `POST /api/auth/logout`（`204` + `no-store`）与 `POST /logout`（重定向 `/login?logout`）交给同一注销流程；`ApiAuthenticationEntryPoint` 为 `/api/**` 返回 JSON `401/AUTH_REQUIRED`，`ApiAccessDeniedHandler` 对安全链返回 JSON `403`（`CSRF_REJECTED`/`FORBIDDEN`，未限定 `/api/**`）。`LocalSecurityConfig` 第 78 行保留了一处旧的跳转注释。 |
 | 历史实测证据 | 12 月 1 日临时 local 进程 HTTP 实测覆盖 `/api/ping` 200、匿名 `/api/me` 401、`/dev/me` 按 `Accept` 响应、缺 CSRF 的 `POST /login` 与 `POST /logout` 403。12 月 3 日用户反馈跑通原表单登录、`/api/me`、刷新保持与退出。12 月 6 日用户反馈跑通 `GET /api/auth/csrf`、`POST /api/auth/login`（缺令牌 403、错密码 401、对密码 204 及随后 `/api/me` 200）与原 `/logout` 对照。 |
 | 退出验收 | 12 月 20 日在 `127.0.0.1:18081` 用独立 HTTP 会话实测。API 登录后，缺少或传错 CSRF 令牌退出均返回 `403/CSRF_REJECTED`，每次随后查询 `/api/me` 均为 200。有效令牌退出返回 204、空响应体和 `Cache-Control: no-store`。重新登录后，GET 确认页返回 200，提交表单退出返回 302 至 `/login?logout`。两次成功退出后查询身份均返回 `401/AUTH_REQUIRED`。 |
-| 未验证范围 | 认证服务异常的 `500/INTERNAL_ERROR` 分支待测。业务越权随空间入口验证。 |
+| 登录隔离测试 | 12 月 20 日 [LoginFailureTest](backend/src/test/java/cheng7/mediadesk/auth/LoginFailureTest.java) 两项通过，错密 401、模拟查询故障 500，两者均未建立认证。未连接真实数据库，业务越权随空间入口验证。 |
 | 12 月 18 日构建与测试 | 在 `backend` 目录使用 Java `25.0.3` 与缓存 Maven `3.10.0` 执行 `mvn.cmd -o verify`（`cmd.exe` 非沙箱；受限沙箱无法初始化 PowerShell 注册表）通过，编译 19 个主源码和 1 个测试目录演示源码并完成 JAR 重打包。自动化测试用例数为 0，`PasswordHashDemo` 仅编译未运行且不进入应用 JAR。 |
 | 归档核对 | 12 月 20 日重新执行 Maven `verify` 通过，确认当时的 JAR 包含 Flyway 12.4.0、MySQL 支持和 V1。未复核后续 V2、V3 的打包结果。 |
 | 阶段范围 | 正式会话契约、首批账号来源待确定。空间与成员已有表结构和接口草案，业务接口、前端及上传/媒体处理尚未实现。见 [PRODUCT 4.1](docs/PRODUCT.md#41-当前实践到首个业务闭环)。 |
 
 ## 一个接续点
 
-在隔离测试中模拟认证服务异常，验证 [API 登录](docs/DEVELOPMENT.md#36-会话-api-实践提交登录) 返回 `500/INTERNAL_ERROR`，与错误密码的 `401/BAD_CREDENTIALS` 区分。
+区分浏览器表单导航与 API 登录成功响应，验证表单跳转至 `/api/me` 且普通 API 保持 204。
