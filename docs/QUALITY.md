@@ -39,10 +39,11 @@
 | 骨架构建/启动/ping、隔离 SQL 约束与回滚 | 用户已反馈通过，具体登记见 DEVELOPMENT 4.2、6.2；无需本轮重跑 |
 | MySQL 服务端及 IDE 连接 | 用户提供 MySQL 8.0.46、Connector/J 9.7.0、SSL yes 的 Test Connection 输出；不能等同 Java 应用认证结果 |
 | 本地登录与身份 API | 2026-12-03 用户报告跑通原有本地身份链路。12 月 6 日用户报告新登录 API 的缺令牌、错误密码、正确密码及会话恢复通过。认证服务异常的 500 分支已实现，待验证，范围见 [HANDOFF](../HANDOFF.md) |
-| 构建与迁移 | 12 月 18 日离线 verify 通过，编译 19 个主源码及 1 个演示源码。12 月 20 日检查现有 JAR，未找到 Flyway 依赖或 V1。当前构建打包、空库迁移及重启仍待验证，见 [开发规则](DEVELOPMENT.md#2-sql数据与迁移) |
+| 构建与迁移 | 12 月 20 日重新执行 Maven `verify` 通过，确认当时的 JAR 包含 Flyway 12.4.0、MySQL 支持和 V1。未复核后续 V2、V3 的打包结果。用户报告在隔离库 `mediadesk_flyway_lab` 完成 V1，重启后仍仅一条记录，随后完成 V2、V3，验证了创建时间、更新时间及练习账号登录。 |
+| 退出验收 | 12 月 20 日在 `127.0.0.1:18081` 用独立 HTTP 会话实测。API 登录后，缺少或传错 CSRF 令牌退出均返回 `403/CSRF_REJECTED`，每次随后查询 `/api/me` 均为 200。有效令牌退出返回 204、空响应体和 `Cache-Control: no-store`。重新登录后，GET 确认页返回 200，提交表单退出返回 302 至 `/login?logout`。两次成功退出后查询身份均返回 `401/AUTH_REQUIRED`。 |
 | 注释审查 | 18 个文件仅修改注释；逐文件比较非注释内容一致，差异格式检查通过；未改变可执行代码、SQL、配置值或依赖 |
 | 安全响应边界 | 12 月 1 日 HTTP 实测覆盖匿名 `/api/me` 的 401/AUTH_REQUIRED 和匿名 POST 缺少令牌的 403/CSRF_REJECTED。12 月 6 日用户报告已验证匿名取令牌、已登录时旧 `POST /logout` 缺令牌退出被拒且会话仍可用，以及带令牌退出成功。普通 FORBIDDEN 随实际授权入口再验证 |
-| 自动化测试与下一步 | 当前没有自动化测试用例，PasswordHashDemo 只是演示 main。新库验证后按 [DEVELOPMENT 3.6–3.7](DEVELOPMENT.md#36-会话-api-实践提交登录) 补验登录异常与两条退出路径 |
+| 自动化测试与下一步 | 当前没有自动化测试用例，PasswordHashDemo 只是演示 main。按 [DEVELOPMENT 3.6](DEVELOPMENT.md#36-会话-api-实践提交登录) 补验登录服务异常 |
 
 本地认证与只读身份检查不替代空间成员授权；T01 的跨空间拒绝随空间功能出现时验证。以下阶段矩阵保持不变。
 

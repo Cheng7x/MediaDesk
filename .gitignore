@@ -26,5 +26,7 @@ Thumbs.db
 /tmp/
 /logs/
 *.log
+
 .dsh-meow/
 .idea/
+.vscode/

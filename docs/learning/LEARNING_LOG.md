@@ -103,4 +103,6 @@
 
 2026-12-06 核对用户实现的 CSRF 取令牌接口和 API 登录配置。用户报告跑通旧 `POST /logout` 缺令牌与有效令牌的退出对照，以及 API 登录的 403、401、204 和会话恢复。
 
-2026-12-20 核对 `dd20869` 与 `6871a82`。已提交 [API 退出](../DEVELOPMENT.md#37-会话-api-实践退出登录)、认证服务异常处理与 [Flyway V1](../../backend/src/main/resources/db/migration/V1__init_identity.sql)。新库迁移、退出双路径和 500 分支待实测，独立实现和排错能力待验证。
+2026-12-20 核对 `dd20869` 与 `6871a82`。已提交 [API 退出](../DEVELOPMENT.md#37-会话-api-实践退出登录)、认证服务异常处理与 [Flyway V1](../../backend/src/main/resources/db/migration/V1__init_identity.sql)。用户报告在隔离库 `mediadesk_flyway_lab` 完成 V1，重启后仍仅一条记录，随后完成 V2、V3，验证了创建时间、更新时间及练习账号登录。用户能解释两列时间语义。
+
+12 月 20 日在 `127.0.0.1:18081` 用独立 HTTP 会话实测。API 登录后，缺少或传错 CSRF 令牌退出均返回 `403/CSRF_REJECTED`，每次随后查询 `/api/me` 均为 200。有效令牌退出返回 204、空响应体和 `Cache-Control: no-store`。重新登录后，GET 确认页返回 200，提交表单退出返回 302 至 `/login?logout`。两次成功退出后查询身份均返回 `401/AUTH_REQUIRED`。本次由 AI 发起请求，登录服务异常 500 分支与独立排错能力待验证。

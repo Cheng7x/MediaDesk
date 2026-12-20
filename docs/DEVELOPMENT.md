@@ -20,7 +20,9 @@
 
 **首次验证前**，先核对新构建的应用包包含 Flyway 依赖与 V1。默认数据源仍指向已手工建表的 `mediadesk_lab_20261020`，`spring.sql.init.mode=never` 仅控制基础 SQL 初始化。用启动环境变量 `SPRING_DATASOURCE_URL` 指向全新空白隔离库，确认实际库名及账号权限后再启动。保留旧库，不在旧库重放 V1 或自动建立基线。
 
-**验收标准（待验证）**：首次启动后检查 `flyway_schema_history` 中版本 1 成功，核对三张业务表及其约束。重启同一版本后，V1 仍只有一条成功记录，表结构不变。登录验证还需另行准备隔离练习账号。
+**新库验收标准**：首次启动后检查 `flyway_schema_history` 中版本 1 成功，核对三张业务表及其约束。重启同一版本后，V1 仍只有一条成功记录，表结构不变。登录验证需另行准备隔离练习账号。
+
+用户报告在隔离库 `mediadesk_flyway_lab` 完成 V1，重启后仍仅一条记录，随后完成 V2、V3，验证了创建时间、更新时间及练习账号登录。V2 添加 `users.created_at`，V3 添加自动更新的 `users.updated_at`，两列均为 `DATETIME(3)`。继续练习时保持 `SPRING_DATASOURCE_URL=jdbc:mysql://127.0.0.1:3306/mediadesk_flyway_lab`。
 
 - Flyway 从 M1 管理迁移。已在任何共享或保留环境执行的迁移不原地改写，新建迁移修正；仅明确可丢弃的隔离实验可重置，执行前核对目标。
 - 表约束表达唯一性、非空与引用规则；必要的状态/修订号用于条件更新，检查影响行数并映射为明确结果。
@@ -408,7 +410,9 @@ CSRF 校验可能在身份鉴别前拒绝写请求，未登录写请求缺少 to
 
 ### 3.7 会话 API 实践：退出登录
 
-local 已实现，以下行为待运行验证。`LogoutFilter` 处理带有效 CSRF 令牌的退出请求，沿用框架的会话失效、安全上下文清理以及令牌清理机制。7.1.1 的默认确认页仍提交 `POST /logout`，该路由及退出后跳转作为本地练习入口保留。
+12 月 20 日在 `127.0.0.1:18081` 用独立 HTTP 会话实测。API 登录后，缺少或传错 CSRF 令牌退出均返回 `403/CSRF_REJECTED`，每次随后查询 `/api/me` 均为 200。有效令牌退出返回 204、空响应体和 `Cache-Control: no-store`。重新登录后，GET 确认页返回 200，提交表单退出返回 302 至 `/login?logout`。两次成功退出后查询身份均返回 `401/AUTH_REQUIRED`。
+
+`LogoutFilter` 处理带有效 CSRF 令牌的退出请求，沿用框架的会话失效、安全上下文清理以及令牌清理机制。7.1.1 的默认确认页仍提交 `POST /logout`，该路由及退出后跳转作为本地练习入口保留。
 
 | 情形 | 本轮接口约定 |
 | --- | --- |
@@ -618,7 +622,7 @@ SELECT
 
 ## 6. 已验证命令登记
 
-12 月 18 日在 backend 目录使用 Java 25.0.3 和缓存 Maven 3.10.0 执行 `mvn.cmd -o verify` 通过，编译 19 个主源码和 1 个演示源码，自动化测试用例为 0。12 月 20 日检查现有 JAR，未找到 Flyway 依赖和 V1。当前迁移的构建与运行证据待补，见 [HANDOFF](../HANDOFF.md)。
+12 月 18 日在 backend 目录使用 Java 25.0.3 和缓存 Maven 3.10.0 执行 `mvn.cmd -o verify` 通过，编译 19 个主源码和 1 个演示源码，自动化测试用例为 0。12 月 20 日重新执行 Maven `verify` 通过，确认当时的 JAR 包含 Flyway 12.4.0、MySQL 支持和 V1。未复核后续 V2、V3 的打包结果。详情见 [HANDOFF](../HANDOFF.md)。
 
 | 操作 | 工作目录 | 已验证命令 | 最近证据 |
 | --- | --- | --- | --- |
@@ -690,7 +694,7 @@ git merge --ff-only chore/backend-bootstrap
 
 2026-10-27 已核对用户完成的两项清理：DatabaseUserDetailsService 的 java.util.Collection、UserMapper 的 Configuration 无用导入均已删除。当前代码无需通过放宽安全规则来完成本地验证；403 覆盖范围与统一业务异常等未决项见 3.4。
 
-运行前置：HTTP 监听 127.0.0.1:8081；IDEA 的 MediaDeskApplication 配置提供 SPRING_PROFILES_ACTIVE=local 和 MEDIADESK_DB_USERNAME/PASSWORD，变量名首尾不能多空格。原实验库为 mediadesk_lab_20261020。数据源配置不限于 local，当前启动前按第 2 节切换到新库。
+运行前置：HTTP 监听 127.0.0.1:18081；IDEA 的 MediaDeskApplication 配置提供 SPRING_PROFILES_ACTIVE=local 和 MEDIADESK_DB_USERNAME/PASSWORD，变量名首尾不能多空格。原实验库为 mediadesk_lab_20261020。数据源配置不限于 local，继续练习时按第 2 节指定已迁移的隔离库。
 
 - 当前使用 Boot 管理的 spring-boot-starter-security 和 PasswordConfig 的 DelegatingPasswordEncoder Bean。
 - DatabaseUserDetailsService 实现 UserDetailsService，通过 UserMapper 查询规范化账号并返回 MediaDeskPrincipal；找不到用户抛 UsernameNotFoundException，数据库异常继续传播。账号沿用去首尾 ASCII 空格、Locale.ROOT 小写、`[a-z0-9_]{3,32}`；原始密码不作这些转换。
