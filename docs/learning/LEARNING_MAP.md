@@ -70,7 +70,7 @@
 | 主题       | 重点                                              | 与项目的关联            | 初始状态       |
 | ---------- | ------------------------------------------------- | ----------------------- | -------------- |
 | 请求处理链 | DispatcherServlet、HandlerMapping、HandlerAdapter | API 请求进入 Controller | 待重新诊断     |
-| 参数绑定   | PathVariable、RequestParam、RequestBody           | 后续空间和资源 API      | 待重新诊断     |
+| 参数绑定   | PathVariable、RequestParam、RequestBody           | 空间列表与创建 API      | 待重新诊断     |
 | 数据返回   | DTO、序列化、状态码                               | `/api/me` 身份响应      | 已接触，待诊断 |
 | 异常处理   | 异常解析与统一错误响应                            | JSON 401/403 处理       | 已接触，待诊断 |
 
@@ -90,7 +90,7 @@
 | Session                          | 登录状态持久化           | 12 月 3 日用户反馈登录、刷新与退出跑通 | 已按指引验证，独立解释待观察 |
 | CSRF                             | 跨站请求伪造防护         | 12 月 6 日用户实现取令牌入口，并报告现有退出请求的缺令牌与有效令牌分支通过 | 已按指引实现并验证 |
 | 401 / 403                        | 未认证与访问拒绝         | 12 月 1 日 HTTP 已观察匿名 401 与缺令牌 403 | 已接触，实际资源授权待后续实践 |
-| 授权                             | 身份、成员关系、资源权限 | 后续空间和资源业务         | 后续学习           |
+| 授权 | 身份、成员关系、资源权限 | 已有按当前用户过滤的空间列表，成员变更与资源授权待实现 | 待重新诊断 |
 
 ## 6. MyBatis 与 MySQL
 
@@ -98,11 +98,11 @@
 
 | 主题     | 重点                       | 项目关联           | 初始状态       |
 | -------- | -------------------------- | ------------------ | -------------- |
-| Mapper   | 接口与 SQL 映射            | UserMapper         | 已接触，待诊断 |
+| Mapper | SQL 映射与主键回填 | UserMapper、WorkspaceMapper、MembershipMapper | 已接触，待诊断 |
 | 参数绑定 | 参数占位与安全绑定         | 用户账号查询       | 已接触，待诊断 |
 | 结果映射 | 列别名、对象映射           | UserAccount 查询   | 已接触，待诊断 |
 | 动态 SQL | 条件查询和动态语句         | 后续空间与资源查询 | 后续学习       |
-| 事务整合 | MyBatis 与 Spring 事务管理 | 后续业务写入       | 待重新诊断     |
+| 事务整合 | MyBatis 与 Spring 事务管理 | 创建空间和 Owner 两次写入 | 待重新诊断 |
 
 ### 6.2 MySQL
 
@@ -135,9 +135,9 @@
 | 主题             | 重点                   | 当前证据                   | 初始状态       |
 | ---------------- | ---------------------- | -------------------------- | -------------- |
 | Maven            | 生命周期、依赖与构建   | 已有离线 verify 记录       | 已接触，待诊断 |
-| JUnit            | 单元测试               | 现有记录中无自动化测试用例 | 待建立         |
-| Mockito          | Mock、依赖隔离         | 现有记录中无相关测试证据   | 后续学习       |
-| Spring Boot Test | 集成测试与测试上下文   | 现有记录中无相关测试证据   | 待建立         |
+| JUnit | 失败路径断言 | LoginFailureTest 两项历史通过记录，AI 编写 | 待重新诊断 |
+| Mockito | Mock、依赖隔离 | 登录测试用测试 Bean 替换 UserMapper | 后续学习 |
+| Spring 测试 | 隔离 Web 上下文、MockMvc | 登录失败测试使用 SpringJUnitWebConfig，未连接真实库 | 待重新诊断 |
 | API 测试         | HTTP 请求和响应验证    | 12 月 3 日用户报告身份链路已用浏览器验证 | 已按指引验证 |
 | Git              | 分支、提交、差异检查   | 项目已有 Git 工作约定      | 待重新诊断     |
 | Docker           | 镜像、容器、Compose    | 后续项目运行和部署         | 后续实践       |
@@ -147,20 +147,15 @@
 
 ## 9. 当前项目证据与下一步
 
-截至现有 HANDOFF 记录：
+2026-12-22 核对 `99f13d0`。近期关注点是从一次空间请求追到 SQL 和事务结果。下列内容是代码定位和验证方向，独立讲解与实现能力待验证。
 
-- 已有数据库用户查询、密码编码和本地表单登录代码。
-- 已有 MediaDeskPrincipal 和 GET `/api/me`。
-- 已有 JSON 401/403 处理代码。
-- MySQL 环境和部分隔离 SQL 实践有历史反馈。
-- 2026-11-15 有 Java 25.0.3、Maven 3.10.0 的离线 verify 记录。
-- 当时尚无自动化测试用例。
-- 2026-12-03 用户报告已按指引跑通本地登录、身份响应、刷新与表单注销。详细范围见 [HANDOFF](../../HANDOFF.md)。
-- 空间、成员、上传、媒体处理、MQ、Redis 等功能不能视为已经实现。
+| 问题 | 从哪里看 | 用什么验证 |
+| --- | --- | --- |
+| 用户 ID 从哪里来？ | [WorkspaceController](../../backend/src/main/java/cheng7/mediadesk/workspace/WorkspaceController.java) 的 principal 与参数白名单 | 两个独立会话、匿名请求和多传 userId 的请求 |
+| 为什么多取一行？ | [WorkspaceMapper](../../backend/src/main/java/cheng7/mediadesk/workspace/WorkspaceMapper.java) 的 JOIN 与 LIMIT、[WorkspaceService](../../backend/src/main/java/cheng7/mediadesk/workspace/WorkspaceService.java) 的 hasNext | 空页、恰好一页和多一条时的 items 与 hasNext |
+| 第二次写入失败后会怎样？ | 同一 Service 的事务、[Owner 写入](../../backend/src/main/java/cheng7/mediadesk/workspace/MembershipMapper.java)与 [V1 约束](../../backend/src/main/resources/db/migration/V1__init_identity.sql) | 区分历史隔离库回滚记录与当前版本自动回归，核对两张表的最终状态 |
 
-**当前接续点以最新 HANDOFF 和实际源码为准：**
-
-12 月 6 日用户报告跑通 API 登录和会话恢复。先核对 [V1 迁移](../DEVELOPMENT.md#2-sql数据与迁移)，再验证已实现的[退出 API](../DEVELOPMENT.md#37-会话-api-实践退出登录)，观察 CSRF 拒绝与会话失效的差别。
+接续点见 [HANDOFF](../../HANDOFF.md)，后续阶段按[演示与追问](../LEARNING.md#6-从演示准备技术追问)选取问题。
 
 ## 10. 后续维护原则
 

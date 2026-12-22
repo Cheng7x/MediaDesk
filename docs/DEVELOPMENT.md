@@ -16,6 +16,8 @@
 
 ## 2. SQL、数据与迁移
 
+下文 2.1–2.8 保留早期设计与当时的验证范围。当前三表结构见 [V1 迁移](../backend/src/main/resources/db/migration/V1__init_identity.sql)，后续迁移见[迁移目录](../backend/src/main/resources/db/migration)。空间创建与查询的实现状态见 3.1–3.2。
+
 `6871a82` 在 [pom.xml](../backend/pom.xml) 引入 `spring-boot-starter-flyway` 和 `flyway-mysql`。[V1](../backend/src/main/resources/db/migration/V1__init_identity.sql) 创建 users、workspaces、memberships，包含账号唯一约束、成员联合主键、角色检查、外键和每空间至多一个 Owner 的约束。V1 不写入账号，也无法保证每个空间至少有一个 Owner。2.1–2.7 保留设计过程，手工实验用的 [SQL 草稿](drafts/m0-2-identity.sql) 不参与迁移。
 
 **首次验证前**，先核对新构建的应用包包含 Flyway 依赖与 V1。默认数据源仍指向已手工建表的 `mediadesk_lab_20261020`，`spring.sql.init.mode=never` 仅控制基础 SQL 初始化。用启动环境变量 `SPRING_DATASOURCE_URL` 指向全新空白隔离库，确认实际库名及账号权限后再启动。保留旧库，不在旧库重放 V1 或自动建立基线。
@@ -258,7 +260,7 @@ M0 只形成首批需要的请求/响应与权限契约，后续按阶段增加�
 
 ### 3.1 M0-2：GET /api/workspaces 契约草案
 
-状态：2026-10-20 由 AI 根据用户的列表查询整理；空间列表接口、DTO 和分页仍未实现。2026-11-15 已核对共享身份链路代码存在，运行待验证，见 3.4；不表示空间授权或 M0-2 已完成。
+截至 `99f13d0`，[WorkspaceController](../backend/src/main/java/cheng7/mediadesk/workspace/WorkspaceController.java) 已从登录身份取用户 ID，校验分页参数，拒绝未知或重复参数。[WorkspaceMapper](../backend/src/main/java/cheng7/mediadesk/workspace/WorkspaceMapper.java) 按当前用户关联成员表与空间表。DTO 和分页逻辑已有代码，完整 HTTP 行为按下表验证。
 
 目的：已登录用户查看自己当前已加入的空间和各空间内的角色，供 PRODUCT 3.1 第 1 张空间入口使用。读取不修改业务状态，角色值沿用 Owner / Editor / Reviewer。
 
@@ -302,11 +304,11 @@ M0 只形成首批需要的请求/响应与权限契约，后续按阶段增加�
 
 ### 3.2 M0-2：POST /api/workspaces 契约草案
 
-状态：2026-10-20 创建空间接口的最小契约，未实现、未测试；本轮先进入隔离 SQL 实践，不把接口实现作为建表实验前置。
+截至 `99f13d0`，创建入口和 [WorkspaceService.createWorkspace](../backend/src/main/java/cheng7/mediadesk/workspace/WorkspaceService.java) 已实现。下列内容包含目标行为，其中提交结果未知的专用错误映射和 UI 核对提示尚未实现。依赖异常的 503 映射目前只覆盖指定异常且最深层原因为 `ConnectException` 的分支。
 
 - 输入：有效会话及 CSRF 凭据，JSON 仅接受 name。去除首尾 ASCII 空格后名称为 1–100 个 Unicode 码点，拒绝空白、超长、错误类型和未知字段；不接受客户端 userId、ownerId 或 role。任一已登录普通用户可创建自己的空间。
 - 成功：HTTP 201，响应形状为 `{ "id": "20", "name": "活动宣传", "role": "Owner" }`，数字 ID 按 3.1 用字符串表示。仅在提交成功得到确认后返回成功。
-- 业务：Controller 处理输入与响应，Service 从已认证身份取得创建者并管理 2.5 的短事务，Mapper 插入空间、取得实际生成键、插入 Owner 成员关系；异常不得吞掉后继续提交。事务/框架兼容及实际回滚留待实现验证。
+- 业务：Controller 从 `@AuthenticationPrincipal` 取得创建者 ID 并校验请求体。Service 管理短事务，依次插入空间、核对影响行数与生成键、插入 Owner 并检查影响行数。异常向外传播，历史回滚实验范围见 [HANDOFF](../HANDOFF.md)。
 - 失败：参数错误 400/INVALID_BODY，未登录 401/AUTH_REQUIRED，CSRF 拒绝 403/CSRF_REJECTED；必要依赖明确不可用为 503/SERVICE_UNAVAILABLE，未预期故障为 500/INTERNAL_ERROR。统一 code/message/requestId，不泄露 SQL、堆栈或凭据；过滤器次序与响应映射在 M1 验证。
 - 提交结果不明：提交时断连等情况不能声称已回滚。若仍可回复，使用 503/CREATE_RESULT_UNKNOWN；若网络已断，前端表现为结果未确认，并引导刷新自己的空间列表核对，不自动重试。
 - 重复语义：当前契约不承诺创建幂等，相同名称允许用于不同空间，重复 POST 可能得到两个不同空间；同名空间不能证明某次重试成功。提交期间限制界面重复点击仅改善体验，不作为服务端防重保证。若后续要求自动重试必须回到同一空间，再设计带数据库唯一约束、请求指纹及持久结果的幂等键契约，不能只用前端按钮或空间名称去重。
@@ -355,7 +357,7 @@ MediaDeskPrincipal 已继承框架 User，保留 UserDetails、Serializable 和 
 
 MeController 使用 `@AuthenticationPrincipal` 取得当前身份。自定义 principal 不作为单例 Bean 注册；它是每次用户认证产生的身份对象，MVC 参数解析器按请求提供。Spring 的默认 User 仍可能留在旧会话中，改动后应重新启动本地应用并重新登录，不能直接沿用旧 principal 测试新接口。
 
-ApiAuthenticationEntryPoint 实现 AuthenticationEntryPoint，负责在过滤器层写入 JSON 401；由 Spring 注入 Jackson 3 的 ObjectMapper（包名 tools.jackson.databind），序列化 ApiError(code,message,requestId)。两个安全处理器当前均在生成错误响应时新建 UUID，未与请求上下文或日志关联，不能将 requestId 视作已建立的全链路追踪能力。
+ApiAuthenticationEntryPoint 实现 AuthenticationEntryPoint，负责在过滤器层写入 JSON 401；由 Spring 注入 Jackson 3 的 ObjectMapper（包名 tools.jackson.databind），序列化 ApiError(code,message,requestId)。`RequestIdFilter` 生成 UUID，写入 `X-Request-ID` 和 MDC，在 `finally` 中清理。安全链和 MVC 错误处理器从 MDC 取值。联调时对比同一请求的响应头、错误体及已有日志，不能由单个接口推断所有分支均已验证。
 
 LocalSecurityConfig 通过 `defaultAuthenticationEntryPointFor` 为 `/api/**` 选择该处理器，浏览器访问 `/dev/me` 保留表单登录入口及现有 CSRF、Provider、登录/注销；`/api/me` 没有加入 permitAll，当前仍是一条自定义认证链。MeController 没有限定 profile，但本节自定义安全行为由 local 配置提供，其他环境未验收。
 
@@ -368,7 +370,7 @@ ApiAccessDeniedHandler 已通过 `accessDeniedHandler` 接入整条 local 链，
 | 其他访问拒绝 | 403，code=FORBIDDEN，message=请重试，由 ApiAccessDeniedHandler 写入 |
 | 共同字段与响应头 | code/message/requestId，Content-Type 为 application/json，字符编码 UTF-8，Cache-Control: no-store |
 
-CSRF 校验可能在身份鉴别前拒绝写请求，未登录写请求缺少 token 时也可能返回 403；不能要求所有未登录请求必然为 401。当前处理器覆盖安全层异常，MVC 参数校验、数据库和业务异常尚未统一映射，第 3 节的其他错误码仍是后续实现目标。
+CSRF 校验可能在身份鉴别前拒绝写请求，未登录写请求缺少 token 时也可能返回 403；不能要求所有未登录请求必然为 401。安全处理器只负责过滤器链拒绝。`GlobalExceptionHandler` 已覆盖空间入口的部分参数、数据完整性及连接异常，完整错误契约仍需对照 3.1–3.2 验证。
 
 本地验收链路（使用 6.4 的 local 环境及隔离练习账号）：
 
@@ -399,7 +401,7 @@ CSRF 校验可能在身份鉴别前拒绝写请求，未登录写请求缺少 to
 | 情形 | 本轮接口约定 |
 | --- | --- |
 | 请求 | `POST /api/auth/login`，`application/x-www-form-urlencoded`，字段为 `account` 和 `password`。同源前端附带 `GET /api/auth/csrf` 提供的请求头和值 |
-| 认证成功 | `204`，无响应体。使用同一会话请求 `GET /api/me` 获取身份，下次写请求前重新取 CSRF 令牌 |
+| 认证成功 | local 下 `Sec-Fetch-Mode: navigate` 触发跳转至 `/api/me`。其他请求返回 `204`，无响应体。API 客户端使用同一会话请求 `GET /api/me` 获取身份，下次写请求前重新取 CSRF 令牌 |
 | 用户名或密码错误 | `401 / BAD_CREDENTIALS`，统一提示账号或密码错误 |
 | 缺少或无效令牌 | `403 / CSRF_REJECTED`，由现有 CSRF 拒绝处理器返回 |
 | 认证服务异常 | 失败回调收到 `AuthenticationServiceException` 时返回 `500 / INTERNAL_ERROR`，不把依赖故障当成密码错误 |
@@ -689,7 +691,7 @@ git merge --ff-only chore/backend-bootstrap
 | LocalSecurityConfig | local 下配置 DaoAuthenticationProvider、过滤器链、表单认证、API 登录回调和两条退出路径；保留 CSRF，接入 API 401 与全链访问拒绝处理器 |
 | DevIdentityController | local 下受保护的 GET /dev/me，只返回认证账号 |
 | MeController / MeResponse | GET /api/me 从 principal 映射三个白名单字段，ID 为字符串，成功响应设置 no-store |
-| ApiError / ApiAuthenticationEntryPoint / ApiAccessDeniedHandler | 安全层 JSON 401/403，区分 AUTH_REQUIRED、CSRF_REJECTED、FORBIDDEN；设置 no-store，UUID 未关联日志 |
+| ApiError / ApiAuthenticationEntryPoint / ApiAccessDeniedHandler | 安全层 JSON 401/403，区分 AUTH_REQUIRED、CSRF_REJECTED、FORBIDDEN；设置 no-store，从 MDC 读取 requestId |
 | PasswordHashDemo | 用户已写独立 main，已移至 src/test/java 的 auth 包；只处理虚构演示密码，提交前已检查不进入应用 JAR |
 
 2026-10-27 已核对用户完成的两项清理：DatabaseUserDetailsService 的 java.util.Collection、UserMapper 的 Configuration 无用导入均已删除。当前代码无需通过放宽安全规则来完成本地验证；403 覆盖范围与统一业务异常等未决项见 3.4。
@@ -698,7 +700,7 @@ git merge --ff-only chore/backend-bootstrap
 
 - 当前使用 Boot 管理的 spring-boot-starter-security 和 PasswordConfig 的 DelegatingPasswordEncoder Bean。
 - DatabaseUserDetailsService 实现 UserDetailsService，通过 UserMapper 查询规范化账号并返回 MediaDeskPrincipal；找不到用户抛 UsernameNotFoundException，数据库异常继续传播。账号沿用去首尾 ASCII 空格、Locale.ROOT 小写、`[a-z0-9_]{3,32}`；原始密码不作这些转换。
-- LocalSecurityConfig 仅在 local 生效。公开 `/api/ping`、`/api/dev/database`、`/error` 与 `GET /api/auth/csrf`。登录成功回调返回 204，不跳转到 `/dev/me`。
+- LocalSecurityConfig 仅在 local 生效。公开 `/api/ping`、`/api/dev/database`、`/error` 与 `GET /api/auth/csrf`。登录成功按导航与普通 API 请求选择响应，见 3.6。
 - DevIdentityController 仅 local，GET `/dev/me` 从 Authentication 取得已认证账号，响应仅 `{account: ...}`，不返回持久化对象或整个 principal。它是教学入口，不代替正式 `/api/me`。
 - 框架表单 `GET /login` 使用 `POST /api/auth/login`。两条退出路径共享注销流程，`POST /api/auth/logout` 成功返回 204，`POST /logout` 成功跳转至 `/login?logout`。详见 3.5–3.7。
 

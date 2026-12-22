@@ -73,6 +73,23 @@ COMPLETING → 核对后完成，或记录明确失败并补偿
 
 ## 4. 任务、消息与执行（M3–M4）
 
+从一段视频追踪到预览可用时，依次核对上传会话、固定版本、处理任务、执行尝试和最终预览引用。M2 先证明原件与版本对应，M3 再用单 worker 跑通处理，M4 才增加下面的消息与恢复路径。
+
+```mermaid
+flowchart TD
+    A[核对私有原件] --> B[确认固定版本]
+    B --> C[同一事务保存任务和 Outbox]
+    C --> D[发布器发送到 RabbitMQ]
+    D --> E[worker 按状态认领任务]
+    F[扫描可恢复的持久任务] --> E
+    E --> G[事务外运行 FFmpeg]
+    G --> H[写入尝试专属对象]
+    H --> I{状态、令牌和租约仍有效}
+    I -->|是| J[提交预览引用和成功状态]
+    I -->|否| K[拒绝发布，核对后清理无引用输出]
+    J --> L[SSE 提示，页面可重查状态]
+```
+
 M3 的持久任务不依赖内存 Future 存续；M4 任务和 Outbox 同事务保存，由发布器发送到 MQ。发布确认、消费确认与业务完成是三个独立事件。结果持久化后才确认本次业务执行；持久任务扫描负责恢复，不依赖某条消息永久保留。
 
 ```text
@@ -103,9 +120,9 @@ FFmpeg/ffprobe 通过参数数组与 `ProcessBuilder` 启动，服务端生成�
 
 GET `/api/me` 已使用当前认证 principal，ID 以十进制字符串返回，并设置 Cache-Control: no-store。local 安全链为未登录的受保护 `/api/**` 请求配置 ApiAuthenticationEntryPoint 写入 JSON 401；浏览器访问 `/dev/me` 保留表单登录入口。鉴权过滤器发生在 MVC Controller 前，不能只靠 ControllerAdvice 定义未登录响应。2026-12-03 用户报告登录、身份响应、刷新与退出均已跑通，契约与边界见 [DEVELOPMENT 3.4](DEVELOPMENT.md#34-m1-前置实践get-apime-与未登录-json-响应)。
 
-ApiAccessDeniedHandler 已在 local 安全链中配置，分别输出 403/CSRF_REJECTED 与 403/FORBIDDEN，并设置 no-store。此配置没有限定 `/api/**`，非 API 请求的访问拒绝也使用该 JSON 处理器，是否保留此覆盖范围待正式会话交互收口时确认。CSRF 过滤器可能先于身份鉴别拒绝写请求，不能由 403 推断用户已登录。ApiError 的 requestId 当前由处理器临时生成 UUID，未与请求上下文或日志关联；MVC、数据库及业务异常的统一响应仍未实现。
+ApiAccessDeniedHandler 已在 local 安全链中配置，分别输出 403/CSRF_REJECTED 与 403/FORBIDDEN，并设置 no-store。此配置没有限定 `/api/**`，非 API 请求的访问拒绝也使用该 JSON 处理器，是否保留此覆盖范围待正式会话交互收口时确认。CSRF 过滤器可能先于身份鉴别拒绝写请求，不能由 403 推断用户已登录。[RequestIdFilter](../backend/src/main/java/cheng7/mediadesk/common/RequestIdFilter.java) 为请求生成标识，写入响应头和 MDC。安全处理器与 [MVC 异常处理器](../backend/src/main/java/cheng7/mediadesk/exception/GlobalExceptionHandler.java) 读取同一标识。各类异常的实际响应和日志关联仍需逐项验证。
 
-MeController 未限定 profile，上述自定义安全链在 local 生效。`GET /api/auth/csrf` 返回框架提供的头名和令牌，`POST /api/auth/login` 使用现有 Provider 与 Session 机制，用户已报告会话恢复通过。登录失败回调区分认证服务异常（500）与其他认证失败（401）。`POST /api/auth/logout` 与 `POST /logout` 共用注销流程，成功时分别返回 204 和跳转到 `/login?logout`。退出双路径、500 分支及其他环境仍待验收。
+MeController 未限定 profile，上述自定义安全链在 local 生效。`GET /api/auth/csrf` 返回框架提供的头名和令牌，`POST /api/auth/login` 使用现有 Provider 与 Session 机制，用户已报告会话恢复通过。登录失败回调区分认证服务异常（500）与其他认证失败（401）。`POST /api/auth/logout` 与 `POST /logout` 共用注销流程，成功时分别返回 204 和跳转到 `/login?logout`。local 双路径退出已有 HTTP 实测，认证服务异常有隔离测试，不能据此推断其他环境和真实数据库停机时的行为。
 
 - 同站 Web 默认 Spring Security 会话认证；M1 单实例，M6 Spring Session + Redis。使用成熟密码编码器，HTTPS 下配置 Secure、HttpOnly 和合适 SameSite；写请求保留 CSRF，不平行建设 JWT 登录。[Spring Security CSRF](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html)
 - 查询、修改、签名、后台重试与 SSE 都校验当前成员身份和真实资源归属；版本、评论、审核等嵌套 ID 必须相互匹配，不能拼接其他空间 ID 绕过授权。
