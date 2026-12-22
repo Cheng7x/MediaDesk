@@ -1,16 +1,22 @@
 package cheng7.mediadesk.exception;
 
 import cheng7.mediadesk.auth.ApiError;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-import java.util.UUID;
+import java.net.ConnectException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     private ResponseEntity<ApiError> error(
         int status,
@@ -21,7 +27,7 @@ public class GlobalExceptionHandler {
             new ApiError(
                 code,
                 message,
-                UUID.randomUUID().toString()
+                MDC.get("requestId")
             )
         );
     }
@@ -44,6 +50,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleDataIntegrityViolation(
         DataIntegrityViolationException exception
     ) {
+        log.error("数据库完整性异常，异常类型={}", exception.getClass().getSimpleName());
         return error(
             500,
             "INTERNAL_ERROR",
@@ -55,11 +62,34 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleIllegalState(
         IllegalStateException exception
     ) {
+        log.error("非法状态，异常类型={}", exception.getClass().getSimpleName());
         return error(
             500,
             "INTERNAL_ERROR",
             "服务器内部错误"
         );
+    }
+
+    @ExceptionHandler(CannotCreateTransactionException.class)
+    public ResponseEntity<ApiError> handleTransactionCreationFailure(
+        CannotCreateTransactionException exception
+    ) {
+        if (exception.getMostSpecificCause() instanceof ConnectException) {
+            log.error("数据库连接异常，异常类型={}", exception.getClass().getSimpleName());
+            return error(
+                503,
+                "SERVICE_UNAVAILABLE",
+                "服务暂时不可用"
+            );
+        }
+        else {
+            log.error("数据库创建业务异常，异常类型={}", exception.getClass().getSimpleName());
+            return error(
+                500,
+                "INTERNAL_ERROR",
+                "服务器创建业务异常"
+            );
+        }
     }
 
 }

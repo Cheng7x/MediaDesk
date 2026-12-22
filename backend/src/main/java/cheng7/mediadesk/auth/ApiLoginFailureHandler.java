@@ -3,6 +3,7 @@ package cheng7.mediadesk.auth;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.jspecify.annotations.NonNull;
+import org.slf4j.MDC;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
@@ -11,7 +12,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.io.Writer;
-import java.util.UUID;
 
 @Component
 public class ApiLoginFailureHandler implements AuthenticationFailureHandler {
@@ -49,14 +49,14 @@ public class ApiLoginFailureHandler implements AuthenticationFailureHandler {
             apiError = new ApiError(
                 "INTERNAL_ERROR",
                 "登录暂时不可用",
-                UUID.randomUUID().toString()
+                MDC.get("requestId")
             );
         } else {
             response.setStatus(401);
             apiError = new ApiError(
                 "BAD_CREDENTIALS",
                 "账号或密码错误",
-                UUID.randomUUID().toString()
+                MDC.get("requestId")
             );
         }
 
